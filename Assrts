@@ -1,0 +1,9 @@
+bugssound/                  ← root folder (create a folder called bugssound)
+ ├── index.html
+ ├── style.css
+ ├── script.js
+ ├── assets/
+ │    ├── icon.png          ← small PNG icon (16x16 or 32x32)
+ │    └── impulse.wav       ← optional reverb impulse
+ ├── .nojekyll
+ └── README.md
