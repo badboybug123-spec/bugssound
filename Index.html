@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bugssound Web DAW</title>
+<style>
+:root{
+  --bg:#071028; --panel:#0e1a2b; --accent:#6ee7b7; --accent2:#7c3aed; --muted:#98a8c9;
+  --card-radius:12px; --gap:12px; font-family:Inter,system-ui,sans-serif;
+}
+body{margin:0;padding:18px;background:linear-gradient(180deg,var(--bg),#041022);color:#e6f0ff;}
+header{display:flex;gap:16px;margin-bottom:18px;align-items:center;}
+.brand{width:56px;height:56px;border-radius:12px;background:linear-gradient(135deg,var(--accent2),#3b82f6);display:flex;align-items:center;justify-content:center;font-weight:700;}
+.layout{display:grid; grid-template-columns:300px 1fr 300px; gap:var(--gap);}
+.panel{background:var(--panel); padding:14px; border-radius:var(--card-radius); border:1px solid rgba(255,255,255,0.03);}
+.kbd{display:grid; grid-template-columns:repeat(12,1fr); gap:6px; margin-top:10px;}
+.key{padding:10px; border-radius:6px; background:rgba(255,255,255,0.03); text-align:center; cursor:pointer;}
+canvas{width:100%; border-radius:8px; background:rgba(255,255,255,0.02);}
+.btn{background:linear-gradient(180deg,var(--accent2),#4f46e5); border:none; padding:8px 12px; border-radius:8px; color:white; cursor:pointer;}
+.btn-ghost{background:transparent; border:1px solid rgba(255,255,255,0.04); padding:8px 12px; border-radius:8px; color:var(--muted); cursor:pointer;}
+.dial-value{display:inline-block;margin-left:6px;color:var(--accent);}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">B</div>
+  <div>
+    <h1>Bugssound Web DAW</h1>
+    <div class="sub">Massive-style synth, wavetable editor, FX, mod matrix, free to play.</div>
+  </div>
+</header>
+<main class="layout">
+  <!-- Side Menu / Library -->
+  <div class="panel" id="sideMenu">
+    <strong>Library / Presets</strong>
+    <div id="libList"></div>
+  </div>
+
+  <!-- Synth Panel -->
+  <div class="panel" id="synthPanel">
+    <canvas id="oscView" height="140"></canvas>
+    <div id="keyboard" class="kbd"></div>
+  </div>
+
+  <!-- Mastering / FX Panel -->
+  <div class="panel" id="masterPanel">
+    <div id="fxControls"></div>
+  </div>
+</main>
+
+<script>
+// ===== Web Audio Context =====
+const ctx = new (window.AudioContext||window.webkitAudioContext)();
+const masterOut = ctx.createGain(); masterOut.gain.value=0.9; masterOut.connect(ctx.destination);
+
+// ===== Mastering FX =====
+const highShelf = ctx.createBiquadFilter(); highShelf.type='highshelf'; highShelf.frequency.value=8000; highShelf.gain.value=0; highShelf.connect(masterOut);
+const masterComp = ctx.createDynamicsCompressor(); masterComp.threshold.value=-24; masterComp.connect(highShelf);
+const preOut = ctx.createGain(); preOut.connect(masterComp);
+
+// ===== Polyphonic synth =====
+const active={};
+
+function createVoice(freq){
+  const v={};
+  v.osc=ctx.createOscillator(); v.sub=ctx.createOscillator(); v.gain=ctx.createGain(); v.filter=ctx.createBiquadFilter();
+  v.filter.type='lowpass'; v.filter.frequency.value=1200;
+  v.osc.type='saw'; v.sub.type='sine';
+  v.osc.frequency.value=freq; v.sub.frequency.value=freq/2;
+  v.osc.connect(v.gain); v.sub.connect(v.gain); v.gain.connect(v.filter); v.filter.connect(preOut);
+  v.osc.start(); v.sub.start();
+  v.stop=()=>{ const t=ctx.currentTime; v.gain.gain.setTargetAtTime(0,t,0.05); v.osc.stop(t+0.05); v.sub.stop(t+0.05); }
+  return v;
+}
+
+function noteOn(midi){ if(ctx.state==='suspended') ctx.resume(); if(active[midi]) return; const freq=440*Math.pow(2,(midi-69)/12); active[midi]=createVoice(freq);}
+function noteOff(midi){ if(!active[midi]) return; active[midi].stop(); delete active[midi];}
+
+// ===== Keyboard UI =====
+const KEYMAP=['z','s','x','d','c','v','g','b','h','n','j','m'];
+const MIDIS=[48,49,50,51,52,53,54,55,56,57,58,59];
+const keyboard=document.getElementById('keyboard');
+KEYMAP.forEach((k,i)=>{
+  const d=document.createElement('div'); d.className='key'; d.textContent=k.toUpperCase();
+  d.onmousedown=()=>noteOn(MIDIS[i]); d.onmouseup=()=>noteOff(MIDIS[i]);
+  d.ontouchstart=()=>noteOn(MIDIS[i]); d.ontouchend=()=>noteOff(MIDIS[i]);
+  keyboard.appendChild(d);
+});
+window.addEventListener('keydown',e=>{const i=KEYMAP.indexOf(e.key); if(i>=0) noteOn(MIDIS[i]);});
+window.addEventListener('keyup',e=>{const i=KEYMAP.indexOf(e.key); if(i>=0) noteOff(MIDIS[i]);});
+
+// ===== Library / Presets =====
+const LIB=['Surge XT','Vital','Helm'];
+const libList=document.getElementById('libList');
+LIB.forEach(n=>{const d=document.createElement('div'); d.textContent=n; libList.appendChild(d);});
+
+// ===== Oscilloscope =====
+const oscCanvas=document.getElementById('oscView'); const octx=oscCanvas.getContext('2d');
+function drawOsc(){ requestAnimationFrame(drawOsc); const w=oscCanvas.width=oscCanvas.clientWidth; const h=oscCanvas.height=oscCanvas.clientHeight;
+  octx.fillStyle='rgba(8,12,20,0.2)'; octx.fillRect(0,0,w,h);
+  octx.strokeStyle='#6ee7b7'; octx.lineWidth=2; octx.beginPath();
+  for(let i=0;i<w;i++){ const t=i/w; const v=Math.sin(2*Math.PI*t); const y=h/2 - v*(h/2)*0.9; i===0?octx.moveTo(i,y):octx.lineTo(i,y);}
+  octx.stroke();
+}
+requestAnimationFrame(drawOsc);
+
+// ===== Expose API for debugging =====
+window.BUGSSOUND={ctx,noteOn,noteOff};
+</script>
+
+</body>
+</html>
